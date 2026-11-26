@@ -34,9 +34,12 @@ def fit_surrogate(scored: pd.DataFrame, seed: int = 42):
 def explain_row(explainer, row: pd.Series, top_k: int = 5) -> list[dict]:
     """Top contributing features for one user-day.
 
-    Returns [{feature, contribution, value}] where contribution is the
-    feature's share of total absolute SHAP value (0-1), matching the
-    dashboard's shapFactors shape.
+    Returns [{feature, name, contribution, share, value}]. contribution
+    is the raw SHAP value in risk points (signed: negative means the
+    feature pulls risk down), divided by 100 to match the dashboard's
+    0-1 scale. share is the feature's share of total absolute SHAP
+    value (0-1). value is the observed feature value, formatted.
+    Base value is explainer.expected_value (risk points).
     """
     import shap  # noqa: F401  (kept for the explainer type)
     x = row[FEATURES].to_numpy(dtype=float).reshape(1, -1)
@@ -50,7 +53,9 @@ def explain_row(explainer, row: pd.Series, top_k: int = 5) -> list[dict]:
         name = FEATURES[j]
         out.append({
             "feature": DISPLAY.get(name, name),
-            "contribution": round(float(abs(sv[j]) / total), 2),
+            "name": name,
+            "contribution": round(float(sv[j]) / 100.0, 3),
+            "share": round(float(abs(sv[j]) / total), 2),
             "value": _fmt_value(name, row[name]),
         })
     return out

@@ -304,6 +304,7 @@ class Ensemble:
         out["score_ae"] = s_ae
         out["score_lstm"] = s_lstm
         fused = self._fuse(s_if, s_ae, s_lstm)
+        out["score_fused"] = fused
         # Calibrated 0-100: x = fused / benign-99th-percentile, then
         # risk = 100 * x^2 / (x^2 + 1.5). A benign day at its 99th
         # percentile scores 40; the worst days spread across 85-95

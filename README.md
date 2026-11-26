@@ -145,11 +145,13 @@ why the ensemble matters.
 |---|---|---|
 | GET | `/health` | status, user count, whether torch models loaded |
 | GET | `/api/users` | user summaries, highest risk first |
-| GET | `/api/users/{user_id}` | detail: 14-day history, SHAP factors, alerts |
+| GET | `/api/users/{user_id}` | detail: 14-day history, SHAP factors, alerts, per-model scores, channel deviation |
 | GET | `/api/alerts` | all Medium+ alerts, newest first (`?severity=`) |
-| GET | `/api/stats` | counts, alert trend, top features |
+| GET | `/api/stats` | counts, alert trend, top features, event counts |
 | GET | `/api/models` | the three models, weights, load status |
+| GET | `/api/evaluation` | measured metrics on the loaded corpus (per-model AUC, recall, FPR, F1, ROC curves) |
 | POST | `/api/ingest` | accept raw events, rescore, return new alerts |
+| POST | `/api/actions` | record an analyst action (audit trail) |
 | GET | `/api/events/stream` | SSE feed of live (simulated) events |
 
 Full request and response shapes, plus a drop-in fetch layer for the
@@ -188,7 +190,7 @@ risksage/
 - The LSTM scores a day from its trailing 14-day window, so a user's
   first 14 days have no sequence score. The other two models still apply.
 - The demo corpus: 60 users, 30 days (2026-10-28 to 2026-11-26),
-  110,645 events, 26 malicious user-days across 5 scripted scenarios
+  110,515 events, 26 malicious user-days across 5 scripted scenarios
   (exfiltration ramp, privilege misuse, sabotage, off-hours VPN, USB
   exfiltration). Regenerate it with `data_gen.py`.
 - Research grounding: "Insider Threat Detection Using GCN and Bi-LSTM

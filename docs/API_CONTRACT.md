@@ -48,8 +48,22 @@ The summary above, plus:
     }
   ],
   "shapFactors": [
-    { "feature": "External Share", "contribution": 0.28, "value": "58%" },
-    { "feature": "File Volume", "contribution": 0.21, "value": "529 MB" }
+    { "feature": "External Share", "name": "external_ratio",
+      "contribution": 0.24, "share": 0.3, "value": "40%", "baseline": "8%" },
+    { "feature": "File Volume", "name": "file_volume_mb",
+      "contribution": 0.19, "share": 0.25, "value": "408 MB", "baseline": "67 MB" }
+  ],
+  "shapBaseValue": 0.029,
+  "models": {
+    "isolationForest": 0.586, "autoencoder": 1.0,
+    "lstm": 1.0, "ensemble": 0.855
+  },
+  "channelDeviation": [
+    { "channel": "Login Hour", "baseline": 0.0, "observed": 100.0 },
+    { "channel": "File Volume", "baseline": 22.4, "observed": 100.0 },
+    { "channel": "USB Activity", "baseline": 0.0, "observed": 100.0 },
+    { "channel": "Email Volume", "baseline": 0.0, "observed": 100.0 },
+    { "channel": "Privilege Scope", "baseline": 0.0, "observed": 0.0 }
   ],
   "alerts": [
     {
@@ -67,10 +81,19 @@ The summary above, plus:
 }
 ```
 
-`contribution` is the feature's share of total absolute SHAP value
-(0 to 1). The SHAP values come from a gradient-boosting surrogate of
-the ensemble, not from the ensemble itself. The API is upfront about
-that, and so should any writeup.
+`contribution` is the raw SHAP value in risk points, divided by 100
+to match the dashboard's 0-1 scale. It is signed: negative means the
+feature pulls risk down. `share` is the same feature's share of total
+absolute SHAP value (0 to 1). `value` is what was observed that day;
+`baseline` is the benign median for that feature, formatted the same
+way. `shapBaseValue` is the surrogate's expected value (the average
+benign day's predicted risk, on the same 0-1 scale). `models` are the
+per-model 0-1 scores on the user's worst day; `ensemble` is the fused
+score. `channelDeviation` is a 0-100 index per channel: the value as a
+percentage of the benign 99th percentile, for the user's typical day
+(`baseline`) and worst day (`observed`). The SHAP values come from a
+gradient-boosting surrogate of the ensemble, not from the ensemble
+itself. The API is upfront about that, and so should any writeup.
 
 ## `GET /api/alerts`: all Medium+ alerts, newest first
 
@@ -90,12 +113,64 @@ Same alert objects as above, across all users. Filter with
   "topFeatures": [
     { "feature": "files_copied", "ratio": 13.8 },
     { "feature": "files_deleted", "ratio": 13.5 }
-  ]
+  ],
+  "eventCounts": { "logon": 2752, "file": 61191, "email": 20465,
+                   "device": 260, "http": 25847, "total": 110515 },
+  "scoringLatencyMsPerDay": 0.56
 }
 ```
 
 `topFeatures[].ratio` is the flagged-days mean divided by the benign
-mean for that feature.
+mean for that feature. `eventCounts` is counted from the raw CSVs at
+startup. `scoringLatencyMsPerDay` is measured by timing the ensemble
+on the loaded corpus at startup, on the machine the API runs on.
+
+## `GET /api/evaluation`: measured metrics on the loaded corpus
+
+```json
+{
+  "hasLabels": true,
+  "corpus": { "users": 60, "days": 30, "rows": 1346, "maliciousDays": 26 },
+  "threshold": 60,
+  "models": [
+    { "key": "ensemble", "model": "RiskSage Ensemble",
+      "focus": "Weighted fusion + SHAP attribution",
+      "auc": 0.999, "detectionRate": 92.3, "falsePositiveRate": 0.2,
+      "f1Score": 0.906, "precision": 0.889, "recall": 0.923 },
+    { "key": "lstm", "model": "LSTM Sequence",
+      "focus": "Gradual multi-day behavioral drift",
+      "auc": 0.998, "detectionRate": 96.2, "falsePositiveRate": 0.4,
+      "f1Score": 0.893, "precision": 0.833, "recall": 0.962 }
+  ],
+  "rocCurves": {
+    "ensemble": [ { "fpr": 0.0, "tpr": 0.0 }, { "fpr": 0.2, "tpr": 92.3 } ]
+  },
+  "scoringLatencyMsPerDay": 0.56
+}
+```
+
+The ensemble is judged at its operating point (risk >= 60). Each
+single model is judged at its own benign-99th-percentile threshold
+(its 0-1 score >= 1/3). These numbers are computed from whatever
+corpus is loaded, so they change with real data. With no labelled
+attack days in the data, `hasLabels` is false and no metrics are
+returned. Do not quote these as CERT r5.2/r6.2 results: the corpus
+here is the synthetic CERT-format set (or the user's own data).
+
+## `POST /api/actions`: record an analyst action
+
+```json
+// request
+{ "userId": "CERT-AT6539", "action": "Isolate Host", "note": "" }
+
+// response
+{ "recorded": true, "ts": "2026-11-26T19:49:53+00:00",
+  "userId": "CERT-AT6539", "action": "Isolate Host", "note": "" }
+```
+
+Appended to `data/actions.jsonl`, an audit trail the team can read
+back. The dashboard's triage buttons call this; a recorded action is
+one that reached the API, not a banner that says "queued".
 
 ## `GET /api/models`
 
@@ -179,11 +254,29 @@ export async function getStats() {
   const r = await fetch(`${BASE}/api/stats`);
   return r.json();
 }
+export async function getEvaluation() {
+  const r = await fetch(`${BASE}/api/evaluation`);
+  if (!r.ok) throw new Error("RiskSage API unreachable");
+  return r.json();
+}
+export async function recordAction(userId: string, action: string, note = "") {
+  const r = await fetch(`${BASE}/api/actions`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ userId, action, note }),
+  });
+  if (!r.ok) throw new Error("Action was not recorded");
+  return r.json();
+}
 ```
 
-The dashboard's current mock data already uses these exact field
-names, so swapping the mock import for these fetchers is the only
-change needed. For local development, point
-`NEXT_PUBLIC_RISKSAGE_API_URL` at the running backend. For production,
-deploy the backend (Render, Railway, or a VM) and set the same
-variable in Vercel.
+The dashboard's mock types are richer than these shapes (per-model
+scores, channel deviation, timelines), so `lib/api.ts` also holds an
+adapter that maps the API detail response onto the dashboard's
+`MonitoredUser` type. Status maps Active -> Flagged, Watch ->
+Investigating, Normal -> Cleared; alert titles map to timeline
+channels by keyword. If the API is unreachable the dashboard shows an
+error, it never silently falls back to mock data. For local
+development, point `NEXT_PUBLIC_RISKSAGE_API_URL` at the running
+backend. For production, deploy the backend (Render, Railway, or a
+VM) and set the same variable in Vercel.
