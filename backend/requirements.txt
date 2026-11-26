@@ -1,0 +1,12 @@
+fastapi>=0.110
+uvicorn>=0.29
+pydantic>=2.6
+pandas>=2.0
+numpy>=1.26
+scikit-learn>=1.4
+shap>=0.44
+kafka-python>=2.0
+joblib>=1.3
+# PyTorch (CPU) for the autoencoder and LSTM - install separately:
+# pip install torch --index-url https://download.pytorch.org/whl/cpu
+torch>=2.2
