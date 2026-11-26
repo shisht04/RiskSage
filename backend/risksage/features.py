@@ -1,7 +1,4 @@
-"""RiskSage - feature engineering.
-
-Turns the raw CERT-style logs into one row per user per day, with the
-behavioural features the models and the dashboard both use.
+"""Feature engineering. Raw logs in, one row per user per day out.
 
 Feature set (dashboard display name in brackets):
   file_volume_mb        [File Volume]        total MB touched that day
@@ -62,12 +59,31 @@ DISPLAY = {
 }
 
 
+# Columns each raw file is expected to have. A missing file just means
+# that signal is absent (real deployments often only have auth + mail),
+# so _load builds an empty frame instead of failing.
+EMPTY_COLS = {
+    "logon": ["date", "user", "pc", "activity"],
+    "file": ["date", "user", "pc", "filename", "activity", "size_mb"],
+    "email": ["date", "user", "pc", "from", "to", "cc", "bcc", "size_mb",
+              "attachments", "external"],
+    "device": ["date", "user", "pc", "activity", "device", "known_device"],
+    "http": ["date", "user", "pc", "url", "rare_domain"],
+}
+
+
 def _load(data_dir: Path) -> dict[str, pd.DataFrame]:
     raw = data_dir / "raw"
     out: dict[str, pd.DataFrame] = {}
     for kind in ("logon", "file", "email", "device", "http"):
-        df = pd.read_csv(raw / f"{kind}.csv")
-        df["ts"] = pd.to_datetime(df["date"], format="%m/%d/%Y %H:%M:%S")
+        path = raw / f"{kind}.csv"
+        df = pd.read_csv(path) if path.exists() else pd.DataFrame(
+            columns=EMPTY_COLS[kind])
+        try:
+            df["ts"] = pd.to_datetime(df["date"], format="%m/%d/%Y %H:%M:%S")
+        except Exception:
+            # Real logs rarely share one date format; let pandas infer it.
+            df["ts"] = pd.to_datetime(df["date"])
         df["day"] = df["ts"].dt.date
         out[kind] = df
     return out
@@ -197,7 +213,7 @@ def build_features(data_dir: str | Path) -> pd.DataFrame:
 def user_sequences(feats: pd.DataFrame, window: int = 14) -> dict[str, list]:
     """Per-user ordered daily vectors, for the LSTM.
 
-    Returns {user_id: [window-length arrays, ...]} — one sequence ending
+    Returns {user_id: [window-length arrays, ...]}, one sequence ending
     on each day from the `window`-th day onward.
     """
     import numpy as np

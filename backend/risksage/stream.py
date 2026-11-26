@@ -1,13 +1,13 @@
-"""RiskSage - streaming: Kafka producer/consumer plus built-in simulator.
+"""Streaming: Kafka producer/consumer, plus a built-in simulator.
 
-Two modes:
-  Kafka mode - set RISKSAGE_KAFKA_BOOTSTRAP (e.g. localhost:9092) and run
-    `python -m risksage.stream produce` to publish live events to the
-    `risksage-events` topic, and `python -m risksage.stream consume` to
-    read them back into the API via POST /api/ingest.
-  Simulator mode - the default on this machine (no Kafka broker, no Java):
-    live_events() yields realistic events forever, with occasional risky
-    bursts, so the dashboard's live feed works with zero infrastructure.
+Kafka mode: set RISKSAGE_KAFKA_BOOTSTRAP (e.g. localhost:9092), run
+`python -m risksage.stream produce` to publish live events to the
+`risksage-events` topic, and `python -m risksage.stream consume` to
+read them back into the API via POST /api/ingest.
+
+Simulator mode: the default here (no Kafka broker, no Java).
+live_events() yields plausible events forever, with the occasional
+risky burst, so the dashboard's live feed works with no infrastructure.
 """
 
 from __future__ import annotations

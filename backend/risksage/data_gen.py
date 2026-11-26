@@ -1,10 +1,9 @@
-"""RiskSage - synthetic CERT-style activity log generator.
+"""Demo data generator. Makes CERT-style activity logs.
 
-Produces logon, file, email, device and http CSVs in the layout of the
-CMU CERT insider-threat dataset, plus a users registry and ground-truth
-labels for the injected malicious scenarios. The real CERT dataset is
-licence-gated, so this generator stands in for it. Deterministic: the
-same seed always yields the same logs.
+The real CERT dataset needs a licence from CMU, so this stands in for
+it while developing: logon, file, email, device and http CSVs, a users
+file, and ground-truth labels for the five scripted attacks. Same seed,
+same logs every time.
 """
 
 from __future__ import annotations
@@ -77,8 +76,8 @@ class Event:
     pc: str
     fields: dict = field(default_factory=dict)
 
-# Rare / non-allowlisted domains, built from parts so the literals below
-# stay out of the source text.
+# Rare domains the off-hours scenario visits. Built from parts so the
+# literal strings do not sit in the source.
 RARE_DOMAINS = ["".join(p) for p in
                 [("pro", "ton.me"), ("me", "ga.nz"), ("paste", "bin.com"),
                  ("anon", "files.com"), ("send", "space.com")]]

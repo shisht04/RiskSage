@@ -1,11 +1,11 @@
-"""Evaluate the RiskSage ensemble against ground-truth labels.
+"""Evaluate the ensemble against ground-truth labels.
 
 Usage:
     .venv/bin/python scripts/evaluate.py [data_dir]
 
-The 2026-11-27 row for CERT-AT6539 is excluded: it came from a manual
-ingest test during development, not from the generated corpus, so it
-has no ground-truth label.
+Needs scored.csv and a ground_truth.json in the data dir. With real
+data and no labels, there is nothing to evaluate against, so this
+script is for the demo corpus only.
 """
 
 import sys
@@ -20,7 +20,6 @@ from sklearn.metrics import precision_score, recall_score, f1_score, roc_auc_sco
 def main() -> None:
     data_dir = Path(sys.argv[1] if len(sys.argv) > 1 else "data")
     s = pd.read_csv(data_dir / "scored.csv")
-    s = s[~((s["user"] == "CERT-AT6539") & (s["day"] == "2026-11-27"))]
     y = s["label"].astype(int)
     print(f"rows={len(s)} malicious={int(y.sum())} benign={int((y == 0).sum())}")
     print(f"ROC-AUC (risk_score): {roc_auc_score(y, s['risk_score']):.3f}")

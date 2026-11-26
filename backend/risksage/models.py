@@ -1,22 +1,23 @@
-"""RiskSage - ensemble anomaly detection.
+"""Ensemble anomaly detection.
 
-Three unsupervised models, each catching a different failure mode, fused
+Three unsupervised models, each catching something different, fused
 into one 0-100 risk score per user-day:
 
-  Isolation Forest  - sudden single-day point outliers
-  Autoencoder       - reconstruction error on unusual feature combinations
-  LSTM              - sequence model: next-day forecast error over a 14-day
-                      window, so slow ramps (the exfiltration pattern) score
-                      high even when no single day looks extreme
+  Isolation Forest  sudden single-day outliers
+  Autoencoder       reconstruction error on odd feature combinations
+  LSTM              next-day forecast error over a 14-day window, so a
+                    slow ramp scores high even when no single day looks
+                    extreme
 
-Fusion: each model score is mapped to 0-1 by its 99th percentile on benign
-days, then combined with fixed weights (IF 0.35, AE 0.35, LSTM 0.30).
-The fused score is converted to 0-100 by percentile rank across all
-scored user-days, so the number reads as "how unusual is this day
-relative to everyone else".
+Each model score is scaled by its benign median and 99th percentile,
+then combined with fixed weights (IF 0.35, AE 0.35, LSTM 0.30). The
+fused score is mapped to 0-100 with risk = 100 * x^2 / (x^2 + 1.5),
+where x is the fused score divided by its benign 99th percentile.
 
-All three models train on benign days only (label == 0). Torch is
-imported lazily so the Isolation Forest path works without it.
+All three models train on benign days only (label == 0). With real
+data and no labels, use train.py --fit-until to fit on a known-clean
+window instead. Torch is imported lazily so the Isolation Forest path
+works without it.
 """
 
 from __future__ import annotations
@@ -160,18 +161,23 @@ class Ensemble:
         torch.save(self.ae.state_dict(), self.out_dir / "autoencoder.pt")
 
         # -- LSTM next-day forecaster ------------------------------------
+        # Needs enough (window -> next day) pairs to learn anything. With
+        # fewer than 50, the forecasts are noise, so the LSTM stays off
+        # and the other two models carry the score. Small real
+        # deployments hit this: a 3-user, 20-day log has almost no pairs.
         seqs = user_sequences(benign, window=WINDOW)
+        pairs_x, pairs_y = [], []
         if seqs:
-            self.lstm = SeqModel(n_feat)
             # Build (window -> next day) pairs, scaled the same way.
             xs_by_user: dict[str, np.ndarray] = {}
             for user, g in benign.groupby("user"):
                 xs_by_user[user] = self.scaler.transform(_prep(g.sort_values("day")))
-            pairs_x, pairs_y = [], []
             for user, arr in xs_by_user.items():
                 for i in range(WINDOW, len(arr)):
                     pairs_x.append(arr[i - WINDOW:i])
                     pairs_y.append(arr[i])
+        if len(pairs_x) >= 50:
+            self.lstm = SeqModel(n_feat)
             px = torch.tensor(np.stack(pairs_x), dtype=torch.float32)
             py = torch.tensor(np.stack(pairs_y), dtype=torch.float32)
             opt = torch.optim.Adam(self.lstm.parameters(), lr=1e-3, weight_decay=1e-5)
@@ -190,6 +196,8 @@ class Ensemble:
             self.p99["lstm"] = float(np.percentile(err, 99))
             self.med["lstm"] = float(np.median(err))
             torch.save(self.lstm.state_dict(), self.out_dir / "lstm.pt")
+        else:
+            print(f"lstm skipped: {len(pairs_x)} training pairs, need 50")
         return True
 
     # -- scoring ---------------------------------------------------------

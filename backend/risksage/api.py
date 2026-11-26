@@ -1,7 +1,5 @@
-"""RiskSage - FastAPI backend.
-
-Serves the exact data shapes the Vercel dashboard already renders
-(riskScore, threatLevel, shapFactors, history14d, fileVolumeMb,
+"""FastAPI backend. Serves the data shapes the Vercel dashboard already
+renders (riskScore, threatLevel, shapFactors, history14d, fileVolumeMb,
 baselineMb, afterHoursLogins, usbEvents, externalEmails), so the
 frontend only needs a fetch layer pointing at these endpoints.
 

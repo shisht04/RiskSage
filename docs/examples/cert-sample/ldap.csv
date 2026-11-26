@@ -1,0 +1,4 @@
+employee_name,user_id,email,role,business_unit,functional_unit,department,team,supervisor
+Ravi Kumar,CERT-RK0001,r.kumar@company.com,Firmware Engineer,R&D,R&D,R&D,Core,M. Iyer
+Priya Sharma,CERT-PS0002,p.sharma@company.com,Systems Administrator,IT,IT,IT,Core,M. Iyer
+Arjun Nair,CERT-AN0003,a.nair@company.com,Financial Analyst,Finance,Finance,Finance,Core,M. Iyer

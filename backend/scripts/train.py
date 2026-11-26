@@ -1,11 +1,17 @@
 """Train the RiskSage ensemble and score every user-day.
 
 Usage:
-    .venv/bin/python scripts/train.py [data_dir] [models_dir]
+    .venv/bin/python scripts/train.py [data_dir] [models_dir] [--fit-until YYYY-MM-DD]
+
+--fit-until fits the models only on days up to that date, then scores
+every day. Use it with real data when you have a known-clean window:
+fit on the clean weeks, score the rest.
 """
 
+import argparse
 import json
 import sys
+from datetime import date
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -17,8 +23,14 @@ from risksage.models import Ensemble
 
 
 def main() -> None:
-    data_dir = Path(sys.argv[1] if len(sys.argv) > 1 else "data")
-    models_dir = Path(sys.argv[2] if len(sys.argv) > 2 else "models")
+    ap = argparse.ArgumentParser()
+    ap.add_argument("data_dir", nargs="?", default="data")
+    ap.add_argument("models_dir", nargs="?", default="models")
+    ap.add_argument("--fit-until", default=None,
+                    help="fit only on days up to YYYY-MM-DD, score all days")
+    args = ap.parse_args()
+    data_dir = Path(args.data_dir)
+    models_dir = Path(args.models_dir)
     feats_path = data_dir / "features.csv"
     if feats_path.exists():
         feats = pd.read_csv(feats_path)
@@ -26,8 +38,15 @@ def main() -> None:
         feats = build_features(data_dir)
         feats.to_csv(feats_path, index=False)
 
+    fit_feats = feats
+    if args.fit_until:
+        until = date.fromisoformat(args.fit_until)
+        fit_feats = feats[pd.to_datetime(feats["day"]).dt.date <= until]
+        print(f"fitting on {len(fit_feats)} rows up to {until}, "
+              f"scoring all {len(feats)}")
+
     ens = Ensemble(models_dir)
-    info = ens.fit(feats)
+    info = ens.fit(fit_feats)
     scored = ens.score(feats)
     scored.to_csv(data_dir / "scored.csv", index=False)
 

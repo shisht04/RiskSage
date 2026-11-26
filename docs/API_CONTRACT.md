@@ -1,14 +1,12 @@
-# RiskSage API contract (for the Vercel frontend)
+# RiskSage API contract (for the frontend)
 
 Base URL: `http://127.0.0.1:8000` locally, or set
-`NEXT_PUBLIC_RISKSAGE_API_URL` to the deployed backend URL. No auth in
-the demo build. CORS is open (`*`). Every response below is a real
-shape taken from the live API; field names match what the dashboard
-already renders (`riskScore`, `threatLevel`, `shapFactors`,
-`history14d`, `fileVolumeMb`, `baselineMb`, `afterHoursLogins`,
-`usbEvents`, `externalEmails`).
+`NEXT_PUBLIC_RISKSAGE_API_URL` to wherever the backend is deployed. No
+auth in the demo build. CORS is open. Every example below is a real
+shape taken from the live API, and the field names match what the
+dashboard already renders.
 
-## `GET /api/users` — user summaries, highest risk first
+## `GET /api/users`: user summaries, highest risk first
 
 ```json
 [
@@ -29,9 +27,10 @@ already renders (`riskScore`, `threatLevel`, `shapFactors`,
 ]
 ```
 
-`status` is `Active` (risk >= 60), `Watch` (40-59) or `Normal` (< 40).
+`status` is `Active` (risk >= 60), `Watch` (40 to 59) or `Normal`
+(below 40).
 
-## `GET /api/users/{user_id}` — full detail
+## `GET /api/users/{user_id}`: full detail
 
 The summary above, plus:
 
@@ -69,10 +68,11 @@ The summary above, plus:
 ```
 
 `contribution` is the feature's share of total absolute SHAP value
-(0-1). SHAP comes from a gradient-boosting surrogate of the ensemble
-(see README); the response does not claim otherwise.
+(0 to 1). The SHAP values come from a gradient-boosting surrogate of
+the ensemble, not from the ensemble itself. The API is upfront about
+that, and so should any writeup.
 
-## `GET /api/alerts` — all Medium+ alerts, newest first
+## `GET /api/alerts`: all Medium+ alerts, newest first
 
 Same alert objects as above, across all users. Filter with
 `?severity=Critical` (also `High`, `Medium`).
@@ -113,7 +113,15 @@ mean for that feature.
 }
 ```
 
-## `POST /api/ingest` — send raw events, get new alerts back
+`torch_models_loaded` is false when the LSTM had too little data to
+train, or when torch is not installed. In that case the other models
+carry the score, and the weights are renormalised.
+
+## `POST /api/ingest`: send raw events, get new alerts back
+
+This is the live-data path. Send events in the internal raw format
+(the same columns as `data/raw/*.csv`) and the API appends them,
+rescores, and returns the affected users' top alerts.
 
 ```json
 // request
@@ -130,12 +138,12 @@ mean for that feature.
 { "accepted": 2, "affected_users": ["CERT-AT6539"], "alerts": [ ... ] }
 ```
 
-`kind` is one of `logon | file | email | device | http`; other fields
-follow the CERT column layout in `data/raw/*.csv`. Ingest triggers a
-full rescore (a few seconds at this scale) and returns the affected
-users' top alerts.
+`kind` is one of `logon | file | email | device | http`. Rescoring
+takes a few seconds at this scale. For bulk loads, use the loader
+(`risksage/loaders.py`) and retrain instead of posting thousands of
+events one batch at a time.
 
-## `GET /api/events/stream` — live event feed (SSE)
+## `GET /api/events/stream`: live event feed (SSE)
 
 ```
 data: {"kind": "email", "user": "CERT-MM8179", "pc": "PC-FN-0953",
@@ -144,8 +152,8 @@ data: {"kind": "email", "user": "CERT-MM8179", "pc": "PC-FN-0953",
 ```
 
 One event every ~2 s. `risk` is `low | medium | high`. Simulated when
-no Kafka broker is configured; with `RISKSAGE_KAFKA_BOOTSTRAP` set, the
-same stream is fed by the Kafka consumer instead.
+no Kafka broker is configured; with `RISKSAGE_KAFKA_BOOTSTRAP` set,
+the same stream is fed by the Kafka consumer instead.
 
 ## Drop-in fetch layer (frontend: `lib/api.ts`)
 
@@ -173,8 +181,9 @@ export async function getStats() {
 }
 ```
 
-The dashboard's current mock data already uses these exact field names,
-so swapping the mock import for these fetchers is the only change
-needed. For local development, point `NEXT_PUBLIC_RISKSAGE_API_URL` at
-the running backend; for production, deploy the backend (Render /
-Railway / a VM) and set the same variable in Vercel.
+The dashboard's current mock data already uses these exact field
+names, so swapping the mock import for these fetchers is the only
+change needed. For local development, point
+`NEXT_PUBLIC_RISKSAGE_API_URL` at the running backend. For production,
+deploy the backend (Render, Railway, or a VM) and set the same
+variable in Vercel.

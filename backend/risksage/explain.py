@@ -1,14 +1,11 @@
-"""RiskSage - SHAP explanations for alerts.
+"""SHAP explanations for alerts.
 
-The ensemble (Isolation Forest + autoencoder + LSTM) is not a single
-tree model, so SHAP values come from a surrogate: a gradient-boosting
-regressor trained to mimic the fused risk score from the same features.
-The surrogate reproduces the ranking closely, and TreeExplainer gives
-exact SHAP values for it in milliseconds.
-
-This is the standard surrogate-explainer pattern, and the API says so
+The ensemble is not one tree model, so SHAP cannot run on it directly.
+Instead a gradient-boosting regressor learns to mimic the fused risk
+score from the same features, and TreeExplainer gives exact SHAP values
+for that surrogate in milliseconds. The API labels it as a surrogate
 (explainer: "shap-surrogate-hgb") rather than pretending SHAP ran on
-the ensemble directly.
+the ensemble.
 """
 
 from __future__ import annotations

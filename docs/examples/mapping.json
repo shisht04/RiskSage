@@ -1,0 +1,76 @@
+{
+  "allowlist": [
+    "github.com",
+    "stackoverflow.com",
+    "intranet.company.com"
+  ],
+  "date_format": "%Y-%m-%d %H:%M:%S",
+  "org_domain": "company.com",
+  "sources": {
+    "device": {
+      "activity_map": {
+        "plug": "Connect",
+        "unplug": "Disconnect"
+      },
+      "columns": {
+        "activity": "event",
+        "date": "timestamp",
+        "device": "device_id",
+        "pc": "hostname",
+        "user": "username"
+      },
+      "file": "usb.csv"
+    },
+    "email": {
+      "columns": {
+        "attachments": "attach_count",
+        "date": "timestamp",
+        "from": "sender",
+        "pc": "hostname",
+        "size_bytes": "bytes",
+        "to": "recipient",
+        "user": "sender_id"
+      },
+      "file": "mail.csv"
+    },
+    "file": {
+      "activity_map": {
+        "copy": "File Copy",
+        "delete": "File Delete",
+        "open": "File Open"
+      },
+      "columns": {
+        "activity": "action",
+        "date": "timestamp",
+        "filename": "path",
+        "pc": "hostname",
+        "size_bytes": "bytes",
+        "user": "username"
+      },
+      "file": "file_access.csv"
+    },
+    "http": {
+      "columns": {
+        "date": "timestamp",
+        "pc": "hostname",
+        "url": "url",
+        "user": "username"
+      },
+      "file": "web.csv"
+    },
+    "logon": {
+      "activity_map": {
+        "login": "Logon",
+        "logout": "Logoff",
+        "privilege escalation failed": "Privilege Elevation Failed"
+      },
+      "columns": {
+        "activity": "event",
+        "date": "timestamp",
+        "pc": "hostname",
+        "user": "username"
+      },
+      "file": "auth.csv"
+    }
+  }
+}

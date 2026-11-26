@@ -1,89 +1,123 @@
-# RiskSage — AI-based insider threat detection
+# RiskSage
 
-An ensemble anomaly-detection system that flags risky behaviour by people
-inside an organisation (data exfiltration, privilege misuse, unusual
-access patterns, sabotage) from user activity logs, with a plain-English
-explanation for every alert a security analyst can act on.
+Insider threat detection from user activity logs. It scores every user
+for every day, 0 to 100, and explains each high score in plain language
+so a security analyst can decide what to do about it. The things it
+looks for are data exfiltration, privilege misuse, odd access hours,
+and sabotage.
 
-- **Backend:** FastAPI (`backend/`)
-- **Frontend:** React dashboard (already deployed separately on Vercel)
-- **Models:** Isolation Forest + Autoencoder + LSTM, weighted fusion,
-  SHAP explanations via a gradient-boosting surrogate
-- **Streaming:** Kafka producer/consumer, with a built-in simulator when
-  no broker is available
+Three models vote, with weights: Isolation Forest (0.35) catches sudden
+one-day outliers, an autoencoder (0.35) catches weird combinations of
+features, and an LSTM (0.30) watches 14-day sequences, so a slow ramp
+scores high even when no single day looks extreme. Each score is
+normalised against benign days, fused, then mapped to 0-100. A benign
+day at its 99th percentile scores 40. Threat levels are Low under 40,
+Medium 40 to 59, High 60 to 79, Critical 80 and up.
 
-## How it works
-
-```
-raw logs (logon / file / email / device / http, CERT format)
-        |
-        v
-per-user-per-day features (17 behavioural features)
-        |
-        +---> Isolation Forest  (sudden single-day outliers)     w=0.35
-        +---> Autoencoder       (odd feature combinations)        w=0.35
-        +---> LSTM              (14-day sequence forecast error)  w=0.30
-        |
-        v
-fused score -> calibrated 0-100 risk -> threat level
-        |
-        v
-SHAP surrogate -> top contributing features per alert
-        |
-        v
-FastAPI -> React dashboard (alerts, risk scores, explanations)
-```
-
-Risk calibration: each model score is normalised by its benign median and
-99th percentile, fused with the weights above, then mapped to 0-100 with
-`risk = 100 * x^2 / (x^2 + 1.5)` where `x = fused / benign-99th-percentile`.
-A benign day at its 99th percentile scores 40; the worst days land at
-85-90. Threat levels: Low <40, Medium 40-59, High 60-79, Critical 80+.
+Explanations come from SHAP, run on a gradient-boosting surrogate of
+the ensemble, because SHAP does not run on the ensemble directly. The
+API says that outright instead of pretending otherwise.
 
 ## Quickstart
 
 ```bash
 cd backend
 python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
-# PyTorch (CPU) — needed for the autoencoder and LSTM:
+# PyTorch (CPU) for the autoencoder and LSTM:
 .venv/bin/pip install torch --index-url https://download.pytorch.org/whl/cpu
 
-# 1. Generate the synthetic corpus (60 users, 30 days, 5 attack scenarios)
+# 1. Make the demo data (60 users, 30 days, 5 scripted attacks)
 .venv/bin/python -m risksage.data_gen ../data
 
-# 2. Build features
+# 2. Build features, train, score, evaluate
 .venv/bin/python -m risksage.features ../data ../data/features.csv
-
-# 3. Train the ensemble and score every user-day
 .venv/bin/python scripts/train.py ../data ../models
-
-# 4. Evaluate against ground truth
 .venv/bin/python scripts/evaluate.py ../data
 
-# 5. Run the API
+# 3. Run the API
 .venv/bin/python run.py        # http://127.0.0.1:8000, docs at /docs
 ```
 
-## Data
+## Using real data
 
-The real CMU CERT insider-threat dataset (r6.2) is licence-gated, so the
-project ships a deterministic synthetic generator (`risksage/data_gen.py`,
-seed 42) that produces logs in CERT's format: `logon.csv`, `file.csv`,
-`email.csv`, `device.csv`, `http.csv`, plus `users.json` and
-`ground_truth.json`.
+The demo data is synthetic. The real CMU CERT dataset (r6.2) is
+licence gated, you request it from CMU. Either way, the loader in
+`risksage/loaders.py` converts real logs into the same raw layout the
+pipeline already reads. After loading, the commands above run unchanged.
 
-Corpus: 60 users, 30 days (2026-10-28 to 2026-11-26), 110,645 events,
-26 malicious user-days across 5 scripted scenarios:
+### CERT r6.2 files
 
-| scenario | what happens |
-|---|---|
-| exfil_ramp | 10-day ramp: file volume 55 MB -> 408 MB, external mail 1 -> 18/day, after-hours logons |
-| privilege_misuse | 4-11 failed privilege-elevation attempts per day |
-| sabotage | 219 files deleted in one off-hours session |
-| offhours_vpn | midnight VPN sessions with large downloads |
-| usb_exfil | unknown USB device mounted, bulk copies to removable media |
+```bash
+.venv/bin/python -m risksage.loaders cert /path/to/cert-r6.2 ../data \
+    --org-domain company.com
+```
 
-## Evaluation (held-out ground truth, 1,346 user-days)
+It reads `logon.csv`, `file.csv`, `email.csv`, `device.csv`,
+`http.csv`, and `ldap.csv` when present, and writes `data/raw/*.csv`
+plus `data/users.json`. Optional flags: `--allowlist domains.txt`
+(one domain per line, anything else counts as a rare domain),
+`--answers labels.csv` (a `user,date,scenario` file, one row per
+malicious day, if you have labels).
+
+Try it without any dataset first. There is a small CERT-format sample
+in `docs/examples/cert-sample/` (3 fake users, 20 days, one of them
+misbehaving). Run the loader on it and the pipeline after it.
+
+```bash
+.venv/bin/python -m risksage.loaders cert ../docs/examples/cert-sample /tmp/cert-demo
+.venv/bin/python -m risksage.features /tmp/cert-demo /tmp/cert-demo/features.csv
+.venv/bin/python scripts/train.py /tmp/cert-demo /tmp/cert-demo-models
+```
+
+### Your own CSVs
+
+Write a mapping file that says which column is which. See
+`docs/examples/mapping.json` for a full example. Then:
+
+```bash
+.venv/bin/python -m risksage.loaders generic mapping.json ../data
+```
+
+Only the log kinds you list are loaded. Anything the loader can work
+out, it works out: external mail from domains, file size from a
+`size_bytes` column or from content length, rare domains from the URL
+against your allowlist. If a log kind is missing entirely, its features
+just stay zero and the rest of the pipeline still runs.
+
+### Fitting on a clean window
+
+With real data there are no labels, so the models train on everything,
+including any attacks hiding in it. That drags the baseline up and the
+scores down. If you have a stretch you know is clean, fit on that and
+score the rest:
+
+```bash
+.venv/bin/python scripts/train.py ../data ../models --fit-until 2026-09-30
+```
+
+### Live logs
+
+`POST /api/ingest` takes raw events in the same internal format and
+rescores. Point a log shipper at it, or use the Kafka consumer in
+`risksage/stream.py` (`RISKSAGE_KAFKA_BOOTSTRAP`, topic
+`risksage-events`). Without a broker, the dashboard's live feed runs
+off a built-in simulator.
+
+### What real CERT data does not give you
+
+Be straight about this in any writeup. CERT r6.2 `file.csv` has no
+file size and no activity column, so every row becomes a File Open and
+size comes from content length, which is a rough lower bound. Copy and
+delete counts stay zero, so detection leans on volume, mail, hours,
+USB, and domains. `device.csv` has no device id, so unknown-USB stays
+off. And with very little data the LSTM switches itself off (it needs
+at least 50 training sequences) and the other two models carry the
+score. Small deployments will see noisier scores than the numbers
+below, because the baselines are built from fewer days.
+
+## Results on the demo data
+
+1,346 user-days, 26 malicious, ground truth labelled.
 
 | threshold | precision | recall | F1 |
 |---|---:|---:|---:|
@@ -91,21 +125,19 @@ Corpus: 60 users, 30 days (2026-10-28 to 2026-11-26), 110,645 events,
 | risk >= 60 | 0.889 | 0.923 | 0.906 |
 | risk >= 80 | 0.909 | 0.769 | 0.833 |
 
-ROC-AUC: **0.999**. Recall per scenario at risk >= 60: exfiltration 8/9,
+ROC-AUC 0.999. Recall per scenario at risk >= 60: exfiltration 8/9,
 privilege misuse 5/5, sabotage 3/3, USB exfiltration 4/4, off-hours VPN
-4/5. Worst-day risk per scenario: 86.9-89.4.
+4/5. Worst-day risk per scenario: 86.9 to 89.4.
 
-Missed: the first day of the exfiltration ramp (49.4 — barely above
-baseline, which is the point of a slow ramp) and one quiet off-hours day
-with no file activity (48.0). False positives at >= 60: three, of which
-two are post-midnight spill-over from the final attack sessions (activity
-that started on 2026-11-26 and ran past midnight), and one genuinely
-benign but unusual day (67.4).
+The two misses are the first day of the exfiltration ramp (49.4, barely
+above baseline, which is the point of a slow ramp) and one quiet
+off-hours day with no file activity (48.0). Three false positives at
+>= 60, two of them post-midnight spill-over from the final attack
+sessions, one genuinely benign but odd day (67.4).
 
-For comparison, Isolation Forest alone reaches only 1/26 malicious days
-at risk >= 60 — the autoencoder and LSTM do the heavy lifting, which is
-why the ensemble matters and why the paper's graph + sequence framing
-(see `docs/`) is the right justification for the design.
+Isolation Forest on its own catches 1 of the 26 malicious days at
+risk >= 60. The autoencoder and LSTM do the heavy lifting, which is
+why the ensemble matters.
 
 ## API
 
@@ -120,20 +152,8 @@ why the ensemble matters and why the paper's graph + sequence framing
 | POST | `/api/ingest` | accept raw events, rescore, return new alerts |
 | GET | `/api/events/stream` | SSE feed of live (simulated) events |
 
-Full request/response shapes and a drop-in fetch layer for the Vercel
-frontend: see [`docs/API_CONTRACT.md`](docs/API_CONTRACT.md).
-
-## Streaming (Kafka)
-
-Set `RISKSAGE_KAFKA_BOOTSTRAP` (e.g. `localhost:9092`) and run:
-
-```bash
-.venv/bin/python -m risksage.stream produce   # publish live events
-.venv/bin/python -m risksage.stream consume   # forward them to /api/ingest
-```
-
-With no broker set, the API's SSE feed uses the built-in simulator, so
-the dashboard's live view works with zero infrastructure.
+Full request and response shapes, plus a drop-in fetch layer for the
+frontend: `docs/API_CONTRACT.md`.
 
 ## Project layout
 
@@ -144,7 +164,8 @@ risksage/
     requirements.txt
     run.py                  # uvicorn entrypoint
     risksage/
-      data_gen.py           # synthetic CERT-style logs + scenarios
+      data_gen.py           # demo data generator (CERT format, seed 42)
+      loaders.py            # real data in: CERT r6.2 files, or your own CSVs
       features.py           # per-user-per-day features
       models.py             # IF + autoencoder + LSTM ensemble
       explain.py            # SHAP surrogate explainer
@@ -152,25 +173,27 @@ risksage/
       api.py                # FastAPI app
     scripts/
       train.py  evaluate.py
-  data/                     # generated corpus (not committed)
+  data/                     # generated or loaded corpus (not committed)
   docs/
     API_CONTRACT.md
+    examples/               # small CERT-format sample + mapping example
   models/                   # trained artifacts (not committed)
 ```
 
-## Notes and limitations
+## Notes
 
-- All data is synthetic, generated in CERT's format; no real user data,
-  no real credentials, no PII. Swap `data/raw/*.csv` for real logs (or
-  the licensed CERT r6.2 files) and the pipeline runs unchanged.
-- SHAP values come from a gradient-boosting surrogate trained to mimic
-  the fused risk score, not from the ensemble directly — this is stated
-  in the API response (`explainer: "shap-surrogate-hgb"`).
+- All data here is synthetic, in CERT's format. No real user data, no
+  real credentials, no PII. Swap `data/raw/*.csv` for real logs (or the
+  licensed CERT r6.2 files) and the pipeline runs unchanged.
 - The LSTM scores a day from its trailing 14-day window, so a user's
-  first 14 days have no sequence score (the other two models still apply).
+  first 14 days have no sequence score. The other two models still apply.
+- The demo corpus: 60 users, 30 days (2026-10-28 to 2026-11-26),
+  110,645 events, 26 malicious user-days across 5 scripted scenarios
+  (exfiltration ramp, privilege misuse, sabotage, off-hours VPN, USB
+  exfiltration). Regenerate it with `data_gen.py`.
 - Research grounding: "Insider Threat Detection Using GCN and Bi-LSTM
-  with Explicit and Implicit Graph Representations", IEEE Transactions on
-  Artificial Intelligence. The graph (GCN) component is design
-  justification for modelling user-entity relationships; this build
-  implements the sequence side (Bi-LSTM -> LSTM forecaster) plus the
-  tabular ensemble, which is what the data supports here.
+  with Explicit and Implicit Graph Representations", IEEE Transactions
+  on Artificial Intelligence. The graph (GCN) part is design
+  justification for modelling user-entity relationships. This build
+  implements the sequence side (Bi-LSTM becomes an LSTM forecaster
+  here) plus the tabular ensemble, which is what the data supports.
