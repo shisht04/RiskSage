@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import time
 from contextlib import asynccontextmanager
 from datetime import date
@@ -40,8 +41,13 @@ from .features import FEATURES, build_features
 from .models import Ensemble
 
 BASE = Path(__file__).resolve().parents[1]
-DATA = BASE.parent / "data"
-MODELS_DIR = BASE.parent / "models"
+# Default layout: data/ and models/ sit next to backend/ in the repo.
+# Railway's build runs in a separate container and only the app directory
+# survives into the runtime image, so files generated outside it (for
+# example ../data) are lost. On Railway the build generates into backend/
+# itself and these variables point the app at that copy.
+DATA = Path(os.environ.get("RISKSAGE_DATA_DIR") or BASE.parent / "data")
+MODELS_DIR = Path(os.environ.get("RISKSAGE_MODELS_DIR") or BASE.parent / "models")
 
 STATE: dict = {}
 
