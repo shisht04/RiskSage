@@ -1,0 +1,23 @@
+# RiskSage backend on Render. The Vercel frontend needs a public API URL.
+# The build regenerates the demo data and trains the models, because data/
+# and models/ are gitignored and are not in this repo. data_gen uses seed 42,
+# so the deployed API serves the same corpus and measured numbers as local.
+# No code change needed: uvicorn gets Render's $PORT directly instead of
+# run.py, which hardcodes port 8000. Torch comes from the CPU index first so
+# requirements.txt does not pull the large CUDA wheel.
+# After deploy, set NEXT_PUBLIC_RISKSAGE_API_URL to the service URL in Vercel.
+
+services:
+  - type: web
+    name: risksage-api
+    env: python
+    pythonVersion: "3.12.3"
+    rootDir: backend
+    buildCommand: >-
+      pip install torch --index-url https://download.pytorch.org/whl/cpu &&
+      pip install -r requirements.txt &&
+      python -m risksage.data_gen ../data &&
+      python -m risksage.features ../data ../data/features.csv &&
+      python scripts/train.py ../data ../models
+    startCommand: uvicorn risksage.api:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
